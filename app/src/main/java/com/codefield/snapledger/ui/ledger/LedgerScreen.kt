@@ -38,10 +38,12 @@ import com.codefield.snapledger.model.Currency
 import com.codefield.snapledger.model.Entry
 import com.codefield.snapledger.model.Money
 import com.codefield.snapledger.model.MonthSummary
+import com.codefield.snapledger.model.Source
 import com.codefield.snapledger.ui.common.CategoryBadge
 import com.codefield.snapledger.ui.common.ScreenHeader
 import com.codefield.snapledger.ui.common.categoryName
 import com.codefield.snapledger.ui.common.formatMoney
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -58,6 +60,7 @@ fun LedgerScreen(
     onSave: (Entry) -> Unit,
     onDelete: (Entry) -> Unit,
     onOpenSettings: () -> Unit,
+    imageFor: (String) -> File,
     modifier: Modifier = Modifier,
 ) {
     var confirmDelete by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -67,7 +70,7 @@ fun LedgerScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 168.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
@@ -99,6 +102,7 @@ fun LedgerScreen(
             },
             onDelete = editing?.let { entry -> { confirmDelete = entry.id } },
             onDismiss = { onDialogFor(null) },
+            image = editing?.imagePath?.let(imageFor),
         )
     }
 
@@ -166,8 +170,9 @@ private fun EntryRow(entry: Entry, zone: ZoneId, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 val time = Instant.ofEpochMilli(entry.time).atZone(zone).format(TIME_FORMAT)
+                val source = if (entry.source == Source.SCREENSHOT) stringResource(R.string.source_screenshot) else ""
                 Text(
-                    text = listOf(time, entry.note).filter { it.isNotBlank() }.joinToString(" · "),
+                    text = listOf(time, source, entry.note).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

@@ -60,6 +60,7 @@ internal object AmountFinder {
 
         val hasMarker = prefix.isNotEmpty() || suffix.isNotEmpty()
         if (!hasMarker) {
+            if (wordBefore(line, numberStart) || line.getOrNull(numberEnd)?.let { it in 'A'..'Z' } == true) return null
             val next = line.drop(numberEnd).trimStart().firstOrNull()
             if (next != null && next in COUNT_SUFFIXES) return null
             if (integer.length >= 7 && ',' !in integer) return null
@@ -109,6 +110,11 @@ internal object AmountFinder {
         val fraction = decimals.padEnd(digits, '0').take(digits).toLong()
         return whole * factor + fraction
     }
+
+    private fun wordBefore(line: String, start: Int): Boolean =
+        line.getOrNull(start - 1)?.isAsciiLetter() == true && line.getOrNull(start - 2)?.isAsciiLetter() == true
+
+    private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'
 
     private fun isBareAmount(line: String): Boolean = line.replace(MARKERS, "").none { it.isLetter() }
 
