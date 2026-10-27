@@ -1,0 +1,35 @@
+package com.codefield.snapledger.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Update
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface EntryDao {
+    @Query("SELECT * FROM entries ORDER BY time DESC, id DESC")
+    fun observeAll(): Flow<List<EntryEntity>>
+
+    @Query("SELECT * FROM entries WHERE id = :id")
+    suspend fun get(id: Long): EntryEntity?
+
+    @Insert
+    suspend fun insert(entity: EntryEntity): Long
+
+    @Update
+    suspend fun update(entity: EntryEntity)
+
+    @Query("DELETE FROM entries WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface RateDao {
+    @Query("SELECT * FROM rates")
+    fun observeAll(): Flow<List<RateEntity>>
+
+    @Upsert
+    suspend fun upsertAll(rows: List<RateEntity>)
+}
