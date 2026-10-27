@@ -19,6 +19,10 @@ class LedgerRepository(
 
     suspend fun update(entry: Entry) = entries.update(EntryMapper.toEntity(entry))
 
+    suspend fun restore(entry: Entry) {
+        entries.insert(EntryMapper.toEntity(entry))
+    }
+
     suspend fun delete(id: Long) = entries.delete(id)
 
     fun observeRates(): Flow<List<DailyRates>> = rates.observeAll().map(RateMapper::toModel)
