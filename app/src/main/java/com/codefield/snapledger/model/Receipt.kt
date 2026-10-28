@@ -12,4 +12,7 @@ data class ParsedReceipt(
     val time: Long?,
     val merchant: String?,
     val category: Category?,
+    val items: List<ParsedItem> = emptyList(),
 )
+
+data class ParsedItem(val amount: Money, val time: Long?, val merchant: String?, val category: Category?)

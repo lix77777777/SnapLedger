@@ -11,10 +11,13 @@ internal object DateTimeFinder {
     private val SHORT_DATE = Regex("""(?<![\d.])(\d{1,2})\s*(?:[월月]\s*(\d{1,2})\s*[일日号]?|/(\d{1,2}))(?![\d/])""")
     private val TIME = Regex("""(오전|오후|上午|下午|AM|PM|am|pm)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM|am|pm))?""")
     private val PHONE = Regex("""\d{2,4}-\d{3,4}-\d{4}""")
+    private val STATUS_BAR = Regex("""^\d{1,2}:\d{2}(?![:\d])""")
 
     private val DATE_KEYS = listOf("일시", "거래일", "결제일", "승인일", "이용일", "时间", "日期", "date", "time")
     private val AFTERNOON = setOf("오후", "下午", "pm")
     private val MORNING = setOf("오전", "上午", "am")
+
+    fun isStatusBar(line: String, index: Int): Boolean = index == 0 && STATUS_BAR.containsMatchIn(line.trimStart())
 
     fun spans(line: String): List<IntRange> =
         listOf(FULL_DATE, SHORT_DATE, TIME, PHONE).flatMap { regex -> regex.findAll(line).map { it.range } }
@@ -29,6 +32,27 @@ internal object DateTimeFinder {
             return LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
         }
         return null
+    }
+
+    fun findInBlock(lines: List<String>, block: IntRange, now: Long, zone: ZoneId): Long? {
+        val reference = Instant.ofEpochMilli(now).atZone(zone).toLocalDateTime()
+        val today = reference.toLocalDate()
+        fun dateIn(i: Int) = if (isStatusBar(lines[i], i)) null else fullDate(lines[i]) ?: shortDate(lines[i], today)
+        var date: LocalDate? = null
+        var time: LocalTime? = null
+        for (i in block) {
+            if (isStatusBar(lines[i], i)) continue
+            val found = dateIn(i)
+            if (date == null) date = found?.first
+            if (time == null) time = timeIn(found?.let { lines[i].substring(it.second) } ?: lines[i])
+        }
+        if (date == null) date = (block.first - 1 downTo 0).firstNotNullOfOrNull { dateIn(it)?.first }
+        val result = when {
+            date != null -> LocalDateTime.of(date, time ?: LocalTime.NOON)
+            time != null -> LocalDateTime.of(today, time).let { if (it.isAfter(reference)) it.minusDays(1) else it }
+            else -> return null
+        }
+        return result.atZone(zone).toInstant().toEpochMilli()
     }
 
     private fun fullDate(line: String): Pair<LocalDate, Int>? {

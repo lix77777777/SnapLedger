@@ -17,6 +17,8 @@ class LedgerRepository(
 
     suspend fun add(entry: Entry): Long = entries.insert(EntryMapper.toEntity(entry.copy(id = 0)))
 
+    suspend fun addAll(list: List<Entry>) = entries.insertAll(list.map { EntryMapper.toEntity(it.copy(id = 0)) })
+
     suspend fun update(entry: Entry) = entries.update(EntryMapper.toEntity(entry))
 
     suspend fun restore(entry: Entry) {

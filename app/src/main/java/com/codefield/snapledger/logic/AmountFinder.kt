@@ -4,10 +4,20 @@ import com.codefield.snapledger.model.Currency
 import com.codefield.snapledger.model.Money
 import kotlin.math.roundToInt
 
-internal data class AmountCandidate(val money: Money, val lineIndex: Int, val score: Int, val height: Int)
+internal data class AmountCandidate(
+    val money: Money,
+    val lineIndex: Int,
+    val score: Int,
+    val height: Int,
+    val sign: Char? = null,
+    val marked: Boolean = false,
+    val balance: Boolean = false,
+    val labelled: Boolean = false,
+    val start: Int = 0,
+)
 
 internal object AmountFinder {
-    private val NUMBER = Regex("""(₩|¥|\$|€|KRW|CNY|RMB|USD|EUR|JPY|人民币)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?!\d)\s*(원|元|円|块|KRW|CNY|RMB|USD|EUR|JPY)?""")
+    private val NUMBER = Regex("""(₩|¥|\$|€|KRW|CNY|RMB|USD|EUR|JPY|人民币)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(\d)?(?!\d)\s*(원|元|円|块|KRW|CNY|RMB|USD|EUR|JPY)?""")
     private val MARKERS = Regex("""₩|¥|\$|€|KRW|CNY|RMB|USD|EUR|JPY|人民币|원|元|円|块""")
 
     private val STRONG = listOf(
@@ -16,7 +26,7 @@ internal object AmountFinder {
     )
     private val WEAK = listOf("결제", "금액", "支付", "付款", "金额", "price")
     private val NEGATIVE = listOf(
-        "잔액", "누적", "한도", "포인트", "적립", "캐시백", "할인", "부가세",
+        "잔액", "누적", "한도", "포인트", "적립", "캐시백", "할인", "부가세", "출금가능", "가능금액",
         "余额", "可用", "积分", "返现", "优惠", "立减", "税额",
         "balance", "limit", "point", "discount", "subtotal",
     )
@@ -27,6 +37,7 @@ internal object AmountFinder {
         val maxHeight = heights.maxOrNull() ?: 0
         val result = mutableListOf<AmountCandidate>()
         lines.forEachIndexed { index, rawLine ->
+            if (DateTimeFinder.isStatusBar(rawLine, index)) return@forEachIndexed
             val line = blank(rawLine, DateTimeFinder.spans(rawLine))
             val label = if (isBareAmount(rawLine)) lines.getOrNull(index - 1).orEmpty() + " " + rawLine else rawLine
             val context = label.lowercase()
@@ -53,42 +64,52 @@ internal object AmountFinder {
         val prefix = m.groupValues[1]
         val integer = m.groupValues[2]
         val decimals = m.groupValues[3]
-        val suffix = m.groupValues[4]
+        val stray = m.groupValues[4]
+        val suffix = m.groupValues[5]
         val numberStart = m.groups[2]!!.range.first
-        val numberEnd = (m.groups[3] ?: m.groups[2])!!.range.last + 1
+        val numberEnd = (m.groups[4] ?: m.groups[3] ?: m.groups[2])!!.range.last + 1
         if (numberStart > 0 && line[numberStart - 1].let { it.isDigit() || it == '.' || it == ',' }) return null
+        if (line.getOrNull(numberEnd) == ',' && line.getOrNull(numberEnd + 1)?.isDigit() == true) return null
+        val grouped = ',' in integer
+        if (stray.isNotEmpty() && (!grouped || decimals.isNotEmpty())) return null
 
         val hasMarker = prefix.isNotEmpty() || suffix.isNotEmpty()
         if (!hasMarker) {
-            if (wordBefore(line, numberStart) || line.getOrNull(numberEnd)?.let { it in 'A'..'Z' } == true) return null
+            if (!grouped && (wordBefore(line, numberStart) || line.getOrNull(numberEnd)?.let { it in 'A'..'Z' } == true)) return null
             val next = line.drop(numberEnd).trimStart().firstOrNull()
             if (next != null && next in COUNT_SUFFIXES) return null
-            if (integer.length >= 7 && ',' !in integer) return null
+            if (integer.length >= 7 && !grouped) return null
+            if (line.getOrNull(numberStart - 1) == '(' && line.getOrNull(numberEnd) == ')') return null
         }
         if (integer.count { it.isDigit() } >= 13) return null
 
         val currency = currencyOf(prefix.ifEmpty { suffix }, documentCurrency, hasKana)
         val minor = toMinor(integer, decimals, currency) ?: return null
+        val markerStart = if (prefix.isNotEmpty()) m.groups[1]!!.range.first else numberStart
+        val signAt = signIndex(line, markerStart)
+        val sign = signAt?.let { line[it] }
+        val labelled = STRONG.any { it in context }
+        val balance = NEGATIVE.any { it in context }
 
         var score = 0
         if (hasMarker) score += 3
-        if (signBefore(line, if (prefix.isNotEmpty()) m.groups[1]!!.range.first else numberStart) == '-') score += 2
+        if (sign == '-') score += 2
         when {
-            STRONG.any { it in context } -> score += 4
+            labelled -> score += 4
             WEAK.any { it in context } -> score += 2
         }
-        if (NEGATIVE.any { it in context }) score -= 6
+        if (balance) score -= 6
         if (minor == 0L) score -= 5
         if (maxHeight > 0) score += (3.0 * height / maxHeight).roundToInt()
-        return AmountCandidate(Money(minor, currency), index, score, height)
+        return AmountCandidate(Money(minor, currency), index, score, height, sign, hasMarker, balance, labelled, signAt ?: markerStart)
     }
 
-    private fun signBefore(line: String, start: Int): Char? {
+    private fun signIndex(line: String, start: Int): Int? {
         var i = start - 1
         while (i >= 0 && line[i] == ' ') i--
         if (i < 0 || line[i] != '-' && line[i] != '+') return null
         val before = line.getOrNull(i - 1)
-        return if (before == null || before.isWhitespace() || before == ':') line[i] else null
+        return if (before == null || before.isWhitespace() || before == ':') i else null
     }
 
     private fun currencyOf(marker: String, fallback: Currency, hasKana: Boolean): Currency = when (marker) {

@@ -2,6 +2,7 @@ package com.codefield.snapledger.logic
 
 import com.codefield.snapledger.model.Currency
 import com.codefield.snapledger.model.OcrLine
+import com.codefield.snapledger.model.ParsedItem
 import com.codefield.snapledger.model.ParsedReceipt
 import java.time.ZoneId
 
@@ -11,8 +12,24 @@ object ReceiptParser {
     fun parse(lines: List<OcrLine>, now: Long, zone: ZoneId, fallbackCurrency: Currency): ParsedReceipt {
         val texts = lines.map { TextNormalizer.normalize(it.text).trim(' ', '|') }
         val all = texts.joinToString("\n")
-        val hasKana = all.any { it in '぀'..'ヿ' }
-        val candidates = AmountFinder.find(texts, lines.map { it.height }, documentCurrency(all, hasKana, fallbackCurrency), hasKana)
+        val japanese = isJapanese(all)
+        val candidates = AmountFinder.find(texts, lines.map { it.height }, documentCurrency(all, japanese, fallbackCurrency), japanese)
+
+        val items = ListFinder.find(texts, lines, candidates, now, zone)
+            .filterNot { it.income }
+            .map { ParsedItem(it.amount, it.time, it.merchant, it.merchant?.let(CategoryGuesser::guess)) }
+        if (items.isNotEmpty()) {
+            val first = items.first()
+            return ParsedReceipt(
+                amount = first.amount,
+                amountCandidates = items.map { it.amount }.distinct().take(MAX_CANDIDATES),
+                time = first.time,
+                merchant = first.merchant,
+                category = first.category,
+                items = if (items.size >= 2) items else emptyList(),
+            )
+        }
+
         val best = candidates.firstOrNull()
         val merchant = MerchantFinder.find(texts, best?.lineIndex)
         return ParsedReceipt(
@@ -24,10 +41,16 @@ object ReceiptParser {
         )
     }
 
-    private fun documentCurrency(text: String, hasKana: Boolean, fallback: Currency): Currency = when {
+    private fun documentCurrency(text: String, japanese: Boolean, fallback: Currency): Currency = when {
         text.any { it in '가'..'힣' } -> Currency.KRW
-        hasKana -> Currency.JPY
+        japanese -> Currency.JPY
         text.any { it in '一'..'鿿' } -> Currency.CNY
         else -> fallback
+    }
+
+    private fun isJapanese(text: String): Boolean {
+        val kana = text.count { it in '぀'..'ヿ' && it != '・' }
+        val han = text.count { it in '一'..'鿿' }
+        return kana >= 2 && kana * 4 >= han
     }
 }

@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 
 sealed interface LedgerMessage {
     data object Saved : LedgerMessage
+    data class SavedSeveral(val count: Int) : LedgerMessage
     data class Deleted(val entry: Entry) : LedgerMessage
     data object ImageFailed : LedgerMessage
 }
@@ -44,6 +45,8 @@ data class PendingShot(
     val takenAt: Long?,
     val draft: Entry? = null,
     val candidates: List<Money> = emptyList(),
+    val items: List<Entry> = emptyList(),
+    val selected: Set<Int>? = null,
 )
 
 data class ImportQueue(val shots: List<PendingShot> = emptyList(), val done: Int = 0) {
@@ -127,6 +130,21 @@ class LedgerViewModel(
         save(entry)
     }
 
+    fun selectImportItems(selected: Set<Int>) = updateCurrent { it.copy(selected = selected) }
+
+    fun editImportItem(index: Int, entry: Entry) = updateCurrent { shot ->
+        shot.copy(items = shot.items.mapIndexed { i, item -> if (i == index) entry else item })
+    }
+
+    fun confirmImportItems(items: List<Entry>) {
+        if (_imports.value.current == null || items.isEmpty()) return
+        popImport()
+        viewModelScope.launch {
+            repository.addAll(items)
+            _messages.emit(LedgerMessage.SavedSeveral(items.size))
+        }
+    }
+
     fun skipImport() {
         val shot = _imports.value.current ?: return
         popImport()
@@ -138,23 +156,33 @@ class LedgerViewModel(
         reading = viewModelScope.launch {
             while (true) {
                 val shot = _imports.value.shots.firstOrNull { it.draft == null } ?: break
-                val parsed = container.screenshotReader.read(shot.image, homeCurrency.value, System.currentTimeMillis(), zone)
-                val draft = draftOf(shot, parsed)
-                updateImports { queue ->
-                    queue.copy(shots = queue.shots.map { if (it.image == shot.image) it.copy(draft = draft, candidates = parsed.amountCandidates) else it })
-                }
+                val takenAt = shot.takenAt ?: System.currentTimeMillis()
+                val read = recognized(shot, container.screenshotReader.read(shot.image, homeCurrency.value, takenAt, zone), takenAt)
+                updateImports { queue -> queue.copy(shots = queue.shots.map { if (it.image == shot.image) read else it }) }
             }
         }
     }
 
-    private fun draftOf(shot: PendingShot, parsed: ParsedReceipt) = Entry(
-        amount = parsed.amount ?: Money(0, homeCurrency.value),
-        category = parsed.category ?: Category.OTHER,
-        merchant = parsed.merchant.orEmpty(),
-        time = parsed.time ?: shot.takenAt ?: System.currentTimeMillis(),
-        source = Source.SCREENSHOT,
-        imagePath = shot.image,
-    )
+    private fun recognized(shot: PendingShot, parsed: ParsedReceipt, takenAt: Long): PendingShot {
+        fun entry(amount: Money?, category: Category?, merchant: String?, time: Long?) = Entry(
+            amount = amount ?: Money(0, homeCurrency.value),
+            category = category ?: Category.OTHER,
+            merchant = merchant.orEmpty(),
+            time = time ?: takenAt,
+            source = Source.SCREENSHOT,
+            imagePath = shot.image,
+        )
+        return shot.copy(
+            draft = entry(parsed.amount, parsed.category, parsed.merchant, parsed.time),
+            candidates = parsed.amountCandidates,
+            items = parsed.items.map { entry(it.amount, it.category, it.merchant, it.time) },
+        )
+    }
+
+    private fun updateCurrent(change: (PendingShot) -> PendingShot) = updateImports { queue ->
+        val shot = queue.current ?: return@updateImports queue
+        queue.copy(shots = listOf(change(shot)) + queue.shots.drop(1))
+    }
 
     private fun popImport() = updateImports { queue ->
         val rest = queue.shots.drop(1)

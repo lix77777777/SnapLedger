@@ -37,11 +37,16 @@ fun ImportDialog(
     zone: ZoneId,
     imageFor: (String) -> File,
     onConfirm: (Entry) -> Unit,
+    onConfirmItems: (List<Entry>) -> Unit,
+    onSelectItems: (Set<Int>) -> Unit,
+    onEditItem: (Int, Entry) -> Unit,
     onSkip: () -> Unit,
 ) {
     val shot = queue.current ?: return
     val draft = shot.draft
     val several = queue.total > 1
+    val title = if (several) stringResource(R.string.import_title_count, queue.position, queue.total)
+    else stringResource(R.string.import_title)
 
     if (draft == null) {
         AlertDialog(
@@ -64,6 +69,24 @@ fun ImportDialog(
         return
     }
 
+    if (shot.items.size >= 2) {
+        key(shot.image) {
+            ImportListDialog(
+                shot = shot,
+                title = title,
+                entries = entries,
+                defaultCurrency = defaultCurrency,
+                zone = zone,
+                image = imageFor(shot.image),
+                onSelect = onSelectItems,
+                onEdit = onEditItem,
+                onConfirm = onConfirmItems,
+                onSkip = onSkip,
+            )
+        }
+        return
+    }
+
     val duplicate = remember(entries, draft) { DuplicateFinder.find(entries, draft, zone) }
     val noAmount = stringResource(R.string.import_no_amount).takeIf { draft.amount.minor == 0L }
     val similar = duplicate?.let { stringResource(R.string.import_duplicate, describe(it, zone)) }
@@ -76,8 +99,7 @@ fun ImportDialog(
             onSave = onConfirm,
             onDelete = null,
             onDismiss = onSkip,
-            title = if (several) stringResource(R.string.import_title_count, queue.position, queue.total)
-            else stringResource(R.string.import_title),
+            title = title,
             image = imageFor(shot.image),
             candidates = shot.candidates,
             notices = listOfNotNull(noAmount, similar),
@@ -89,8 +111,13 @@ fun ImportDialog(
 
 @Composable
 private fun describe(entry: Entry, zone: ZoneId): String {
-    val locale = LocalConfiguration.current.locales[0]
-    val format = remember(locale) { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale) }
+    val format = rememberDateTimeFormat()
     val name = entry.merchant.ifBlank { stringResource(categoryName(entry.category)) }
     return listOf(Instant.ofEpochMilli(entry.time).atZone(zone).format(format), name, formatMoney(entry.amount)).joinToString(" · ")
+}
+
+@Composable
+internal fun rememberDateTimeFormat(): DateTimeFormatter {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale) { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale) }
 }
