@@ -13,12 +13,28 @@ class RateTable(days: Collection<DailyRates>) {
 
     fun ratesFor(date: LocalDate): DailyRates? = sorted.lastOrNull { !it.date.isAfter(date) } ?: sorted.firstOrNull()
 
+    val first: DailyRates? get() = sorted.firstOrNull()
+    val latest: DailyRates? get() = sorted.lastOrNull()
+
     companion object {
         val EMPTY = RateTable(emptyList())
     }
 }
 
+data class RateQuote(val units: Long, val value: BigDecimal)
+
 object CurrencyConverter {
+    private const val MAX_QUOTE_UNITS = 1_000_000L
+
+    fun quote(from: Currency, to: Currency, rates: DailyRates?): RateQuote? {
+        val fromRate = rates?.perEuro?.get(from) ?: return null
+        val toRate = rates.perEuro[to] ?: return null
+        val perUnit = toRate.divide(fromRate, MathContext.DECIMAL64)
+        var units = 1L
+        while (perUnit.multiply(BigDecimal(units)) < BigDecimal.ONE && units < MAX_QUOTE_UNITS) units *= 10
+        return RateQuote(units, perUnit.multiply(BigDecimal(units)).setScale(2, RoundingMode.HALF_EVEN))
+    }
+
     fun convert(money: Money, to: Currency, rates: DailyRates?): Money? {
         if (money.currency == to) return money
         val from = rates?.perEuro?.get(money.currency) ?: return null

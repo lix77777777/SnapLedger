@@ -18,6 +18,8 @@ import com.codefield.snapledger.model.Money
 import com.codefield.snapledger.model.ParsedReceipt
 import com.codefield.snapledger.model.Source
 import java.io.File
+import java.io.IOException
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -49,6 +51,8 @@ data class PendingShot(
     val selected: Set<Int>? = null,
 )
 
+enum class RateStatus { IDLE, UPDATING, FAILED }
+
 data class ImportQueue(val shots: List<PendingShot> = emptyList(), val done: Int = 0) {
     val current: PendingShot? get() = shots.firstOrNull()
     val position: Int get() = done + 1
@@ -72,6 +76,10 @@ class LedgerViewModel(
     private val _homeCurrency = MutableStateFlow(container.settings.homeCurrency)
     val homeCurrency: StateFlow<Currency> = _homeCurrency.asStateFlow()
 
+    private val _rateStatus = MutableStateFlow(RateStatus.IDLE)
+    val rateStatus: StateFlow<RateStatus> = _rateStatus.asStateFlow()
+    private var updatingRates: Job? = null
+
     private val _messages = MutableSharedFlow<LedgerMessage>(extraBufferCapacity = 8)
     val messages: SharedFlow<LedgerMessage> = _messages.asSharedFlow()
 
@@ -91,6 +99,29 @@ class LedgerViewModel(
         viewModelScope.launch {
             if (entry.id == 0L) repository.add(entry) else repository.update(entry)
             _messages.emit(LedgerMessage.Saved)
+            refreshRates()
+        }
+    }
+
+    fun setHomeCurrency(currency: Currency) {
+        container.settings.homeCurrency = currency
+        _homeCurrency.value = currency
+    }
+
+    fun refreshRates(force: Boolean = false) {
+        if (updatingRates?.isActive == true) return
+        updatingRates = viewModelScope.launch {
+            val settings = container.settings
+            val now = System.currentTimeMillis()
+            val checkNewer = force || now - settings.ratesCheckedAt >= RATE_CHECK_INTERVAL_MS
+            _rateStatus.value = RateStatus.UPDATING
+            _rateStatus.value = try {
+                container.rateUpdater.update(repository.observeEntries().first(), LocalDate.now(zone), zone, checkNewer)
+                if (checkNewer) settings.ratesCheckedAt = now
+                RateStatus.IDLE
+            } catch (e: IOException) {
+                RateStatus.FAILED
+            }
         }
     }
 
@@ -142,6 +173,7 @@ class LedgerViewModel(
         viewModelScope.launch {
             repository.addAll(items)
             _messages.emit(LedgerMessage.SavedSeveral(items.size))
+            refreshRates()
         }
     }
 
@@ -211,6 +243,8 @@ class LedgerViewModel(
         private const val KEY_TIMES = "import_times"
         private const val KEY_DONE = "import_done"
         private const val NO_TIME = -1L
+
+        private const val RATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
 
         val Factory = viewModelFactory {
             initializer {

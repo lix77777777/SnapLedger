@@ -12,7 +12,12 @@ class SettingsStore(context: Context) {
             ?: Currency.KRW
         set(value) = prefs.edit { putString(KEY_HOME_CURRENCY, value.name) }
 
+    var ratesCheckedAt: Long
+        get() = prefs.getLong(KEY_RATES_CHECKED_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_RATES_CHECKED_AT, value) }
+
     private companion object {
         const val KEY_HOME_CURRENCY = "home_currency"
+        const val KEY_RATES_CHECKED_AT = "rates_checked_at"
     }
 }

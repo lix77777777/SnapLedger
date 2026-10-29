@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -81,9 +82,15 @@ fun SnapLedgerApp(viewModel: LedgerViewModel = viewModel(factory = LedgerViewMod
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val rates by viewModel.rates.collectAsStateWithLifecycle()
     val homeCurrency by viewModel.homeCurrency.collectAsStateWithLifecycle()
+    val rateStatus by viewModel.rateStatus.collectAsStateWithLifecycle()
     val zone = remember { ZoneId.systemDefault() }
     val summary = remember(entries, rates, homeCurrency) {
         entries?.let { MonthlyStats.summarize(it, YearMonth.now(zone), homeCurrency, rates, zone) }
+    }
+
+    LifecycleStartEffect(viewModel) {
+        viewModel.refreshRates()
+        onStopOrDispose { }
     }
 
     var ledgerDialog by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -144,6 +151,7 @@ fun SnapLedgerApp(viewModel: LedgerViewModel = viewModel(factory = LedgerViewMod
                     entries = entries,
                     summary = summary,
                     homeCurrency = homeCurrency,
+                    rates = rates,
                     zone = zone,
                     dialogFor = ledgerDialog,
                     onDialogFor = { ledgerDialog = it },
@@ -156,7 +164,16 @@ fun SnapLedgerApp(viewModel: LedgerViewModel = viewModel(factory = LedgerViewMod
             composable(Routes.STATS) { StatsScreen() }
             composable(Routes.REVIEW) { ReviewScreen() }
             composable(Routes.MAP) { MapScreen() }
-            composable(Routes.SETTINGS) { SettingsScreen(onBack = { navController.popBackStack() }) }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(
+                    homeCurrency = homeCurrency,
+                    onHomeCurrency = viewModel::setHomeCurrency,
+                    rates = rates,
+                    rateStatus = rateStatus,
+                    onUpdateRates = { viewModel.refreshRates(force = true) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
     }
 
