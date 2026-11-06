@@ -3,29 +3,18 @@ package com.codefield.snapledger.ui.common
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import com.codefield.snapledger.R
+import com.codefield.snapledger.logic.MoneyFormat
 import com.codefield.snapledger.logic.RateQuote
 import com.codefield.snapledger.model.Category
 import com.codefield.snapledger.model.Currency
 import com.codefield.snapledger.model.Money
-import java.math.BigDecimal
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
-fun formatMoney(money: Money): String {
-    val digits = money.currency.fractionDigits
-    val pattern = if (digits == 0) "#,##0" else "#,##0." + "0".repeat(digits)
-    val format = DecimalFormat(pattern, DecimalFormatSymbols(Locale.US))
-    return currencySymbol(money.currency) + format.format(BigDecimal(money.minor).movePointLeft(digits))
-}
+fun formatMoney(money: Money): String = MoneyFormat.format(money)
 
-fun currencySymbol(currency: Currency): String = when (currency) {
-    Currency.KRW -> "₩"
-    Currency.CNY -> "¥"
-    Currency.USD -> "$"
-    Currency.JPY -> "JP¥"
-    Currency.EUR -> "€"
-}
+fun currencySymbol(currency: Currency): String = MoneyFormat.symbol(currency)
 
 fun formatQuote(quote: RateQuote, from: Currency, to: Currency): String {
     val symbols = DecimalFormatSymbols(Locale.US)

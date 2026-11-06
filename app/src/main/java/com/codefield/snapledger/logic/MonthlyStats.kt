@@ -48,6 +48,9 @@ object MonthlyStats {
         )
     }
 
+    internal fun converted(entries: List<Entry>, month: YearMonth, home: Currency, rates: RateTable, zone: ZoneId): List<Pair<Entry, Long>> =
+        convertIn(entries, month, home, rates, zone).converted
+
     fun firstMonth(entries: List<Entry>, zone: ZoneId): YearMonth? =
         entries.minOfOrNull { it.time }?.let { YearMonth.from(localDate(it, zone)) }
 

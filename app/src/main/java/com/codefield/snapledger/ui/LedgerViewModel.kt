@@ -1,5 +1,7 @@
 package com.codefield.snapledger.ui
 
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -20,6 +22,7 @@ import com.codefield.snapledger.model.Source
 import java.io.File
 import java.io.IOException
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -80,6 +83,14 @@ class LedgerViewModel(
     val rateStatus: StateFlow<RateStatus> = _rateStatus.asStateFlow()
     private var updatingRates: Job? = null
 
+    private val _reviewReminder = MutableStateFlow(container.settings.reviewReminder)
+    val reviewReminder: StateFlow<Boolean> = _reviewReminder.asStateFlow()
+
+    private val _openReview = MutableStateFlow<YearMonth?>(null)
+    val openReview: StateFlow<YearMonth?> = _openReview.asStateFlow()
+
+    val debuggable: Boolean get() = container.debuggable
+
     private val _messages = MutableSharedFlow<LedgerMessage>(extraBufferCapacity = 8)
     val messages: SharedFlow<LedgerMessage> = _messages.asSharedFlow()
 
@@ -107,6 +118,25 @@ class LedgerViewModel(
         container.settings.homeCurrency = currency
         _homeCurrency.value = currency
     }
+
+    fun setReviewReminder(enabled: Boolean) {
+        container.settings.reviewReminder = enabled
+        _reviewReminder.value = enabled
+        if (enabled) container.reviewReminder.schedule() else container.reviewReminder.cancel()
+    }
+
+    fun sendTestReminder(month: YearMonth) = container.reviewReminder.sendNow(month)
+
+    fun openReview(month: YearMonth) {
+        _openReview.value = month
+    }
+
+    fun reviewOpened() {
+        _openReview.value = null
+    }
+
+    suspend fun shareImage(bitmap: Bitmap, name: String, chooserTitle: String): Intent =
+        container.imageSharer.shareIntent(bitmap, name, chooserTitle)
 
     fun refreshRates(force: Boolean = false) {
         if (updatingRates?.isActive == true) return
