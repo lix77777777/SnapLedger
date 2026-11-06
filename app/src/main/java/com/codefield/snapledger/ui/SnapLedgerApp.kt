@@ -34,8 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -287,15 +285,14 @@ fun SnapLedgerApp(viewModel: LedgerViewModel = viewModel(factory = LedgerViewMod
 }
 
 @Composable
-private fun AddButtons(onScan: () -> Unit, onAdd: () -> Unit) {
+internal fun AddButtons(onScan: () -> Unit, onAdd: () -> Unit) {
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val addLabel = stringResource(R.string.add_manually)
         SmallFloatingActionButton(
             onClick = onAdd,
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.clearAndSetSemantics { contentDescription = addLabel },
         ) {
-            Icon(painterResource(R.drawable.ic_add), contentDescription = null)
+            Icon(painterResource(R.drawable.ic_add), contentDescription = addLabel)
         }
         val scanLabel = stringResource(R.string.import_screenshot)
         ExtendedFloatingActionButton(
