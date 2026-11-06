@@ -14,7 +14,10 @@ import com.codefield.snapledger.AppContainer
 import com.codefield.snapledger.LedgerApplication
 import com.codefield.snapledger.logic.BudgetCheck
 import com.codefield.snapledger.logic.BudgetLevel
+import com.codefield.snapledger.logic.CsvExport
+import com.codefield.snapledger.logic.CsvLabels
 import com.codefield.snapledger.logic.CurrencyConverter
+import com.codefield.snapledger.logic.DemoData
 import com.codefield.snapledger.logic.LocationPolicy
 import com.codefield.snapledger.logic.MonthlyStats
 import com.codefield.snapledger.logic.RateTable
@@ -29,6 +32,7 @@ import java.io.IOException
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +53,9 @@ sealed interface LedgerMessage {
     data class Deleted(val entry: Entry) : LedgerMessage
     data object ImageFailed : LedgerMessage
     data class Budget(val level: BudgetLevel, val spent: Money, val budget: Money) : LedgerMessage
+    data object DemoFilled : LedgerMessage
+    data class Exported(val count: Int) : LedgerMessage
+    data object ExportFailed : LedgerMessage
 }
 
 data class PendingShot(
@@ -184,12 +191,37 @@ class LedgerViewModel(
 
     fun sendTestReminder(month: YearMonth) = container.reviewReminder.sendNow(month)
 
+    fun fillDemoData() {
+        viewModelScope.launch {
+            repository.replaceAll(DemoData.entries(ZonedDateTime.now(zone)))
+            _messages.emit(LedgerMessage.DemoFilled)
+            refreshRates()
+        }
+    }
+
     fun openReview(month: YearMonth) {
         _openReview.value = month
     }
 
     fun reviewOpened() {
         _openReview.value = null
+    }
+
+    fun exportCsv(uri: Uri, labels: CsvLabels) {
+        viewModelScope.launch {
+            val list = repository.observeEntries().first()
+            val table = RateTable(repository.observeRates().first())
+            val text = CsvExport.csv(list, homeCurrency.value, table, zone, labels)
+            val written = try {
+                container.documentWriter.write(uri, text)
+                true
+            } catch (e: IOException) {
+                false
+            } catch (e: SecurityException) {
+                false
+            }
+            _messages.emit(if (written) LedgerMessage.Exported(list.size) else LedgerMessage.ExportFailed)
+        }
     }
 
     suspend fun shareImage(bitmap: Bitmap, name: String, chooserTitle: String): Intent =

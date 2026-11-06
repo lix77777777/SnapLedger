@@ -24,8 +24,15 @@ android {
     buildTypes {
         release {
             optimization {
-                enable = false
+                enable = true
+                keepRules {
+                    files.add(file("proguard-rules.pro"))
+                }
             }
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

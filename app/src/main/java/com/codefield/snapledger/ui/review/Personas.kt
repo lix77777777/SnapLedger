@@ -1,8 +1,14 @@
 package com.codefield.snapledger.ui.review
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.pluralStringResource
 import com.codefield.snapledger.R
 import com.codefield.snapledger.model.Persona
+
+@Composable
+internal fun countAndDays(entries: Int, days: Int): String =
+    pluralStringResource(R.plurals.review_entries, entries, entries) + " · " + pluralStringResource(R.plurals.review_days, days, days)
 
 internal fun personaEmoji(persona: Persona): String = when (persona) {
     Persona.COFFEE -> "☕"

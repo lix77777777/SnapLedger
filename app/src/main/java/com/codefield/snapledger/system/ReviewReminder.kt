@@ -93,16 +93,14 @@ class ReviewReminderWorker(context: Context, params: WorkerParameters) : Corouti
     override suspend fun doWork(): Result {
         val container = (applicationContext as LedgerApplication).container
         val testMonth = inputData.getString(ReviewReminder.KEY_MONTH)
-        if (testMonth == null) {
-            if (!container.settings.reviewReminder) return Result.success()
-            container.reviewReminder.schedule(replace = true)
-        }
+        if (testMonth == null && !container.settings.reviewReminder) return Result.success()
         val zone = ZoneId.systemDefault()
         val month = testMonth?.let(YearMonth::parse) ?: YearMonth.now(zone).minusMonths(1)
         val entries = container.repository.observeEntries().first()
         val rates = RateTable(container.repository.observeRates().first())
         val summary = MonthlyStats.summarize(entries, month, container.settings.homeCurrency, rates, zone)
         if (summary.entryCount > 0) container.reviewReminder.notify(month, Money(summary.totalMinor, summary.currency))
+        if (testMonth == null) container.reviewReminder.schedule(replace = true)
         return Result.success()
     }
 }

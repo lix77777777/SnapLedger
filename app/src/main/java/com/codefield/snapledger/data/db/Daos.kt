@@ -26,6 +26,9 @@ interface EntryDao {
 
     @Query("DELETE FROM entries WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM entries")
+    suspend fun deleteAll()
 }
 
 @Dao
