@@ -12,6 +12,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.codefield.snapledger.AppContainer
 import com.codefield.snapledger.LedgerApplication
+import com.codefield.snapledger.logic.BudgetCheck
+import com.codefield.snapledger.logic.BudgetLevel
+import com.codefield.snapledger.logic.CurrencyConverter
+import com.codefield.snapledger.logic.LocationPolicy
+import com.codefield.snapledger.logic.MonthlyStats
 import com.codefield.snapledger.logic.RateTable
 import com.codefield.snapledger.model.Category
 import com.codefield.snapledger.model.Currency
@@ -43,6 +48,7 @@ sealed interface LedgerMessage {
     data class SavedSeveral(val count: Int) : LedgerMessage
     data class Deleted(val entry: Entry) : LedgerMessage
     data object ImageFailed : LedgerMessage
+    data class Budget(val level: BudgetLevel, val spent: Money, val budget: Money) : LedgerMessage
 }
 
 data class PendingShot(
@@ -86,6 +92,12 @@ class LedgerViewModel(
     private val _reviewReminder = MutableStateFlow(container.settings.reviewReminder)
     val reviewReminder: StateFlow<Boolean> = _reviewReminder.asStateFlow()
 
+    private val _recordLocation = MutableStateFlow(container.settings.recordLocation)
+    val recordLocation: StateFlow<Boolean> = _recordLocation.asStateFlow()
+
+    private val _budget = MutableStateFlow(container.settings.budget)
+    val budget: StateFlow<Money?> = _budget.asStateFlow()
+
     private val _openReview = MutableStateFlow<YearMonth?>(null)
     val openReview: StateFlow<YearMonth?> = _openReview.asStateFlow()
 
@@ -108,10 +120,55 @@ class LedgerViewModel(
 
     fun save(entry: Entry) {
         viewModelScope.launch {
-            if (entry.id == 0L) repository.add(entry) else repository.update(entry)
-            _messages.emit(LedgerMessage.Saved)
+            val before = entries.value.orEmpty()
+            val saved = if (entry.id == 0L) withLocation(listOf(entry)).single() else entry
+            if (saved.id == 0L) repository.add(saved) else repository.update(saved)
+            _messages.emit(budgetCrossed(before, listOf(saved)) ?: LedgerMessage.Saved)
             refreshRates()
         }
+    }
+
+    private suspend fun withLocation(list: List<Entry>): List<Entry> {
+        if (!container.settings.recordLocation) return list
+        val now = System.currentTimeMillis()
+        val needs = list.filter { it.location == null && LocationPolicy.shouldAttach(it.time, now) }
+        if (needs.isEmpty()) return list
+        val place = container.locationProvider.current() ?: return list
+        return list.map { if (it in needs) it.copy(location = place) else it }
+    }
+
+    private fun budgetCrossed(before: List<Entry>, changed: List<Entry>): LedgerMessage.Budget? {
+        val budget = budgetInHome() ?: return null
+        val month = YearMonth.now(zone)
+        val home = homeCurrency.value
+        val table = rates.value
+        val after = before.filterNot { old -> changed.any { it.id != 0L && it.id == old.id } } + changed
+        val spentBefore = MonthlyStats.summarize(before, month, home, table, zone).totalMinor
+        val spentAfter = MonthlyStats.summarize(after, month, home, table, zone).totalMinor
+        val level = BudgetCheck.crossed(spentBefore, spentAfter, budget.minor) ?: return null
+        return LedgerMessage.Budget(level, Money(spentAfter, home), budget)
+    }
+
+    fun budgetInHome(): Money? {
+        val budget = _budget.value ?: return null
+        return CurrencyConverter.convert(budget, homeCurrency.value, rates.value.latest)
+    }
+
+    fun setBudget(budget: Money?) {
+        container.settings.budget = budget
+        _budget.value = budget
+    }
+
+    fun setRecordLocation(enabled: Boolean) {
+        container.settings.recordLocation = enabled
+        _recordLocation.value = enabled
+    }
+
+    val shouldAskLocation: Boolean
+        get() = container.settings.recordLocation && !container.settings.locationAsked && !container.locationProvider.hasPermission()
+
+    fun locationAsked() {
+        container.settings.locationAsked = true
     }
 
     fun setHomeCurrency(currency: Currency) {
@@ -201,8 +258,10 @@ class LedgerViewModel(
         if (_imports.value.current == null || items.isEmpty()) return
         popImport()
         viewModelScope.launch {
-            repository.addAll(items)
-            _messages.emit(LedgerMessage.SavedSeveral(items.size))
+            val before = entries.value.orEmpty()
+            val saved = withLocation(items)
+            repository.addAll(saved)
+            _messages.emit(budgetCrossed(before, saved) ?: LedgerMessage.SavedSeveral(items.size))
             refreshRates()
         }
     }
