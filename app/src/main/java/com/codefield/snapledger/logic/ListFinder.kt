@@ -9,11 +9,21 @@ internal data class ListRow(val amount: Money, val income: Boolean, val merchant
 internal object ListFinder {
     private const val SIMILAR_HEIGHT = 0.7
 
+    private const val MIN_ROWS = 3
+
+    private const val ROW_TAIL = 2
+
     fun find(texts: List<String>, lines: List<OcrLine>, candidates: List<AmountCandidate>, now: Long, zone: ZoneId): List<ListRow> {
         val usable = candidates.filterNot { it.balance }
         val signed = similarSize(usable.filter { it.sign != null })
-        val amounts = (if (signed.size >= 2) signed else similarSize(usable.filter { it.marked }))
-            .groupBy { it.lineIndex }.values.map { same -> same.maxBy { it.score } }
+        val marked = similarSize(usable.filter { it.marked })
+        val rows = similarSize(usable.filter { isRow(texts[it.lineIndex], it) })
+        val picked = when {
+            signed.size >= 2 -> signed
+            rows.size >= MIN_ROWS && rows.size > marked.size -> rows
+            else -> marked
+        }
+        val amounts = picked.groupBy { it.lineIndex }.values.map { same -> same.maxBy { it.score } }
             .sortedBy { it.lineIndex }
         if (amounts.size < 2) return emptyList()
         if (amounts.any { it.labelled } && !amounts.all { it.labelled }) return emptyList()
@@ -29,6 +39,11 @@ internal object ListFinder {
             )
         }
     }
+
+    private fun isRow(text: String, amount: AmountCandidate): Boolean =
+        (amount.grouped || amount.marked) &&
+            text.drop(amount.end).count { !it.isWhitespace() } <= ROW_TAIL &&
+            MerchantFinder.onLine(text, amount.start) != null
 
     private fun similarSize(amounts: List<AmountCandidate>): List<AmountCandidate> {
         val max = amounts.maxOfOrNull { it.height } ?: return emptyList()

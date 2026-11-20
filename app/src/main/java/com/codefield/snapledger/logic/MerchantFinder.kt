@@ -14,6 +14,8 @@ internal object MerchantFinder {
         "使用", "储蓄卡", "儲蓄卡", "信用卡", "借记卡", "详情", "明细", "设置",
         "payment", "paid", "success", "completed", "receipt",
     )
+    private val FIELDS = listOf("거래구분", "추가메모", "수수료")
+    private val RECIPIENT = Regex("""님(에게|께)$""")
     private val AMOUNT_WITH_MARKER = Regex("""(₩|¥|\$|€)\s*\d|\d\s*(원|元|円)""")
     private const val MIN_SCORE = 2
     private const val LOOK_UP = 3
@@ -56,12 +58,13 @@ internal object MerchantFinder {
         return score
     }
 
-    private fun clean(text: String): String = text.trim { it.isWhitespace() || it in JUNK || it in '①'..'⓿' }
+    private fun clean(text: String): String =
+        text.trim { it.isWhitespace() || it in JUNK || it in '①'..'⓿' }.replace(RECIPIENT, "")
 
     private fun isNameLike(text: String): Boolean {
         if (text.length !in 2..40 || text.none { it.isLetter() }) return false
         val lower = text.lowercase()
-        if (STATUS.any { it in lower } || lower in KEYS) return false
+        if (STATUS.any { it in lower } || lower in KEYS || FIELDS.any { lower.startsWith(it) }) return false
         if (AMOUNT_WITH_MARKER.containsMatchIn(text) || DateTimeFinder.spans(text).isNotEmpty()) return false
         return text.count { it.isDigit() } * 2 <= text.length
     }

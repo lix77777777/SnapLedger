@@ -14,6 +14,8 @@ internal data class AmountCandidate(
     val balance: Boolean = false,
     val labelled: Boolean = false,
     val start: Int = 0,
+    val end: Int = 0,
+    val grouped: Boolean = false,
 )
 
 internal object AmountFinder {
@@ -76,6 +78,7 @@ internal object AmountFinder {
         val hasMarker = prefix.isNotEmpty() || suffix.isNotEmpty()
         if (!hasMarker) {
             if (!grouped && (wordBefore(line, numberStart) || line.getOrNull(numberEnd)?.let { it in 'A'..'Z' } == true)) return null
+            if (!grouped && line.getOrNull(numberStart - 1)?.let { it in '가'..'힣' } == true) return null
             val next = line.drop(numberEnd).trimStart().firstOrNull()
             if (next != null && next in COUNT_SUFFIXES) return null
             if (integer.length >= 7 && !grouped) return null
@@ -101,7 +104,10 @@ internal object AmountFinder {
         if (balance) score -= 6
         if (minor == 0L) score -= 5
         if (maxHeight > 0) score += (3.0 * height / maxHeight).roundToInt()
-        return AmountCandidate(Money(minor, currency), index, score, height, sign, hasMarker, balance, labelled, signAt ?: markerStart)
+        return AmountCandidate(
+            Money(minor, currency), index, score, height, sign, hasMarker, balance, labelled,
+            start = signAt ?: markerStart, end = m.range.last + 1, grouped = grouped,
+        )
     }
 
     private fun signIndex(line: String, start: Int): Int? {
