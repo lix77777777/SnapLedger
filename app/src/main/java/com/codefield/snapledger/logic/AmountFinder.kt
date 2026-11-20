@@ -16,7 +16,10 @@ internal data class AmountCandidate(
     val start: Int = 0,
     val end: Int = 0,
     val grouped: Boolean = false,
-)
+    val fraction: Boolean = false,
+) {
+    val moneyLike: Boolean get() = marked || grouped || fraction || sign != null || labelled
+}
 
 internal object AmountFinder {
     private val NUMBER = Regex("""(₩|¥|\$|€|KRW|CNY|RMB|USD|EUR|JPY|人民币)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(\d)?(?!\d)\s*(원|元|円|块|KRW|CNY|RMB|USD|EUR|JPY)?""")
@@ -28,10 +31,12 @@ internal object AmountFinder {
     )
     private val WEAK = listOf("결제", "금액", "支付", "付款", "金额", "price")
     private val NEGATIVE = listOf(
-        "잔액", "누적", "한도", "포인트", "적립", "캐시백", "할인", "부가세", "출금가능", "가능금액",
+        "잔액", "누적", "한도", "포인트", "적립", "캐시백", "할인", "부가세", "과세액", "면세액", "거스름", "출금가능", "가능금액",
         "余额", "可用", "积分", "返现", "优惠", "立减", "税额",
         "balance", "limit", "point", "discount", "subtotal",
     )
+
+    private val CJK_GAP = Regex("""(?<=[가-힣一-鿿])\s+(?=[가-힣一-鿿])""")
 
     private const val COUNT_SUFFIXES = "개명건회일시분초월년个次件人天期号번%"
 
@@ -42,7 +47,7 @@ internal object AmountFinder {
             if (DateTimeFinder.isStatusBar(rawLine, index)) return@forEachIndexed
             val line = blank(rawLine, DateTimeFinder.spans(rawLine))
             val label = if (isBareAmount(rawLine)) lines.getOrNull(index - 1).orEmpty() + " " + rawLine else rawLine
-            val context = label.lowercase()
+            val context = label.lowercase().let { it + "\n" + it.replace(CJK_GAP, "") }
             for (m in NUMBER.findAll(line)) {
                 val height = heights.getOrElse(index) { 0 }
                 candidate(line, m, index, context, height, maxHeight, documentCurrency, hasKana)?.let { result += it }
@@ -106,7 +111,7 @@ internal object AmountFinder {
         if (maxHeight > 0) score += (3.0 * height / maxHeight).roundToInt()
         return AmountCandidate(
             Money(minor, currency), index, score, height, sign, hasMarker, balance, labelled,
-            start = signAt ?: markerStart, end = m.range.last + 1, grouped = grouped,
+            start = signAt ?: markerStart, end = m.range.last + 1, grouped = grouped, fraction = decimals.isNotEmpty(),
         )
     }
 

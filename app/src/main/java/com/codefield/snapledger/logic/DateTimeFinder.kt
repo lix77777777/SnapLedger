@@ -8,6 +8,7 @@ import java.time.ZoneId
 
 internal object DateTimeFinder {
     private val FULL_DATE = Regex("""(20\d{2})\s*[.\-/년年]\s*(\d{1,2})\s*[.,\-/월月],?\s*(\d{1,2})\s*[일日号]?""")
+    private val COMPACT_DATE = Regex("""(?<!\d)(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)""")
     private val SHORT_DATE = Regex("""(?<![\d.])(\d{1,2})\s*(?:[월月]\s*(\d{1,2})\s*[일日号]?|/(\d{1,2}))(?![\d/])""")
     private val TIME = Regex("""(오전|오후|上午|下午|AM|PM|am|pm)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM|am|pm))?""")
     private val PHONE = Regex("""\d{2,4}-\d{3,4}-\d{4}""")
@@ -29,6 +30,13 @@ internal object DateTimeFinder {
             val line = lines[i]
             val (date, end) = fullDate(line) ?: shortDate(line, today) ?: continue
             val time = timeIn(line.substring(end)) ?: lines.getOrNull(i + 1)?.let(::timeIn) ?: LocalTime.NOON
+            return LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
+        }
+        for (line in lines) {
+            val m = COMPACT_DATE.find(line) ?: continue
+            val (year, month, day) = m.destructured
+            val date = dateOrNull(year.toInt(), month.toInt(), day.toInt())?.takeUnless { it.isAfter(today.plusDays(1)) } ?: continue
+            val time = timeIn(line.substring(m.range.last + 1)) ?: LocalTime.NOON
             return LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
         }
         return null

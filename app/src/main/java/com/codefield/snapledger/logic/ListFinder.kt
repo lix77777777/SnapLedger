@@ -41,9 +41,13 @@ internal object ListFinder {
     }
 
     private fun isRow(text: String, amount: AmountCandidate): Boolean =
-        (amount.grouped || amount.marked) &&
-            text.drop(amount.end).count { !it.isWhitespace() } <= ROW_TAIL &&
-            MerchantFinder.onLine(text, amount.start) != null
+        (amount.grouped || amount.marked) && atLineEnd(text, amount) && MerchantFinder.onLine(text, amount.start) != null
+
+    fun isAmountRow(text: String, amount: AmountCandidate): Boolean =
+        (amount.grouped || amount.marked || amount.sign != null) && atLineEnd(text, amount)
+
+    private fun atLineEnd(text: String, amount: AmountCandidate): Boolean =
+        text.drop(amount.end).count { !it.isWhitespace() } <= ROW_TAIL
 
     private fun similarSize(amounts: List<AmountCandidate>): List<AmountCandidate> {
         val max = amounts.maxOfOrNull { it.height } ?: return emptyList()

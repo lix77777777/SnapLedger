@@ -31,10 +31,12 @@ object ReceiptParser {
         }
 
         val best = candidates.firstOrNull()
-        val merchant = MerchantFinder.find(texts, best?.lineIndex)
+        val amountRows = candidates.filter { ListFinder.isAmountRow(texts[it.lineIndex], it) }.map { it.lineIndex }.toSet()
+        val merchant = MerchantFinder.find(texts, best?.lineIndex, amountRows)
         return ParsedReceipt(
             amount = best?.money,
-            amountCandidates = candidates.filter { it === best || it.score >= 0 }.map { it.money }.distinct().take(MAX_CANDIDATES),
+            amountCandidates = candidates.filter { it === best || it.score >= 0 && it.moneyLike }
+                .map { it.money }.distinct().take(MAX_CANDIDATES),
             time = DateTimeFinder.find(texts, now, zone),
             merchant = merchant,
             category = merchant?.let(CategoryGuesser::guess) ?: CategoryGuesser.guess(all),
